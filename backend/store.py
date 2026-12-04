@@ -23,6 +23,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(p), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
@@ -208,6 +209,65 @@ CREATE TABLE IF NOT EXISTS mutex_locks (
   UNIQUE(kind, ref_id)
 );
 
+-- tannbark-06：脱脂溶剂蒸汽阀位台账（阀位服务）
+CREATE TABLE IF NOT EXISTS degrease_valves (
+  id INTEGER PRIMARY KEY,
+  valve_code TEXT NOT NULL UNIQUE,
+  valve_name TEXT NOT NULL DEFAULT '',
+  station TEXT NOT NULL DEFAULT '',
+  tank_label TEXT NOT NULL DEFAULT '',
+  shift_name TEXT NOT NULL DEFAULT '',
+  lock_key TEXT NOT NULL DEFAULT '阀位喷淋锁',
+  probe_reported TEXT NOT NULL DEFAULT '通',
+  probe_verified TEXT NOT NULL DEFAULT '假通',
+  probe_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+-- 阀位回执台账：上报阀位（reported_*）与真通核验结论（verified_*）分列，
+-- 「假通」即 reported=通 而 verified_true=0 的背离。
+CREATE TABLE IF NOT EXISTS valve_receipts (
+  id INTEGER PRIMARY KEY,
+  receipt_code TEXT NOT NULL UNIQUE,
+  valve_code TEXT NOT NULL,
+  reported_state TEXT NOT NULL DEFAULT '通',
+  reported_open INTEGER NOT NULL DEFAULT 1,
+  feedback_source TEXT NOT NULL DEFAULT '',
+  verified_state TEXT NOT NULL DEFAULT '假通',
+  verified_true INTEGER NOT NULL DEFAULT 0,
+  verify_note TEXT NOT NULL DEFAULT '',
+  receipted_at TEXT NOT NULL,
+  verifier TEXT NOT NULL DEFAULT '阀位服务',
+  fixture_code TEXT NOT NULL DEFAULT ''
+);
+
+-- 正式喷淋行（甲路径落库边界）：阀位真通核验与本行写入同事务，
+-- 核验失败/不同窗/争用失败一律回滚，本表不增行。zone 恒为 formal，
+-- 本案不设影子喷淋匣（乙路径），禁止两路并用。
+CREATE TABLE IF NOT EXISTS spray_records (
+  id INTEGER PRIMARY KEY,
+  spray_code TEXT NOT NULL UNIQUE,
+  valve_code TEXT NOT NULL,
+  receipt_code TEXT NOT NULL DEFAULT '',
+  station TEXT NOT NULL DEFAULT '',
+  zone TEXT NOT NULL DEFAULT 'formal',
+  status TEXT NOT NULL DEFAULT '已开',
+  operator TEXT NOT NULL DEFAULT '',
+  opened_at TEXT NOT NULL,
+  window_delta_sec REAL NOT NULL DEFAULT 0,
+  lock_holder TEXT NOT NULL DEFAULT '',
+  path_choice TEXT NOT NULL DEFAULT '甲',
+  note TEXT NOT NULL DEFAULT ''
+);
+
+-- 命名争用锁：争用键「阀位喷淋锁」主键，原子 INSERT 即获锁，
+-- 唯一键保证双请求不可能同时持锁（阀位喷淋锁双成禁止）。
+CREATE TABLE IF NOT EXISTS named_locks (
+  lock_key TEXT PRIMARY KEY,
+  holder TEXT NOT NULL,
+  acquired_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   actor TEXT NOT NULL,
@@ -288,6 +348,18 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
     sealed = conn.execute("SELECT COUNT(*) FROM liquor_recipes WHERE sealed=1").fetchone()[0]
     formal = conn.execute("SELECT COUNT(*) FROM tan_batches WHERE formal_close=1").fetchone()[0]
     pass_g = conn.execute("SELECT COUNT(*) FROM gauge_sessions WHERE pass_flag=1").fetchone()[0]
+    spray_formal = conn.execute(
+        "SELECT COUNT(*) FROM spray_records WHERE zone='formal'"
+    ).fetchone()[0]
+    valve_fake = conn.execute(
+        """
+        SELECT COUNT(*) FROM degrease_valves v
+        JOIN valve_receipts r ON r.id = (
+            SELECT id FROM valve_receipts WHERE valve_code=v.valve_code ORDER BY id DESC LIMIT 1
+        )
+        WHERE r.verified_true=0
+        """
+    ).fetchone()[0]
     return {
         "hide_lots": cnt("hide_lots"),
         "pools": cnt("pool_entries"),
@@ -300,4 +372,7 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
         "passed_gauge": int(pass_g),
         "bins": cnt("leather_bins"),
         "cut_orders": cnt("cut_ship_orders"),
+        "degrease_valves": cnt("degrease_valves"),
+        "spray_formal": int(spray_formal),
+        "valve_false_connect": int(valve_fake),
     }

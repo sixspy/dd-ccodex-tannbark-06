@@ -1,0 +1,79 @@
+{
+  "task_id": "tannbark-06",
+  "fixture_code": "TB-F06-FIXTURE-01",
+  "name": "阀位假通却开喷淋",
+  "incident_fingerprint": "己班蒸汽阀位假通却开脱脂喷淋",
+  "main_link": "脱脂溶剂蒸汽阀位假通禁开喷淋",
+  "shift": "己班",
+  "source_book": "鞣槽交接簿",
+  "lock_key": "阀位喷淋锁",
+  "path_choice": "甲",
+  "path_choice_note": "择甲：阀位真通核验与正式喷淋写入捆进同一数据库事务，失败则正式区不增行；不启用乙路径影子喷淋匣。",
+  "window_seconds": 120,
+  "valves": [
+    {
+      "valve_code": "VLV-DEG-JI-06",
+      "valve_name": "脱脂溶剂蒸汽阀",
+      "station": "脱脂工段·己班喷淋位",
+      "tank_label": "脱脂槽 D-06",
+      "shift": "己班",
+      "reported_state": "通",
+      "reported_open": 1,
+      "feedback_source": "蒸汽阀位反馈触点（限位开关）",
+      "verified_state": "假通",
+      "verified_true": 0,
+      "receipt_code": "RCP-JI06-FAKE-01",
+      "verification_note": "反馈触点吸合，阀位回执上报『通』；但阀杆行程未到位、蒸汽管路压力为0，真通核验结论为『假通』。",
+      "fingerprint_tag": "己班蒸汽阀位假通"
+    },
+    {
+      "valve_code": "VLV-DEG-JI-07",
+      "valve_name": "脱脂溶剂蒸汽阀（备用线）",
+      "station": "脱脂工段·己班喷淋位",
+      "tank_label": "脱脂槽 D-07",
+      "shift": "己班",
+      "reported_state": "通",
+      "reported_open": 1,
+      "feedback_source": "蒸汽阀位反馈触点（限位开关）",
+      "verified_state": "真通",
+      "verified_true": 1,
+      "receipt_code": "RCP-JI07-TRUE-01",
+      "verification_note": "反馈触点与阀杆行程、蒸汽压力三方一致，真通核验通过。",
+      "fingerprint_tag": "己班蒸汽阀位真通"
+    },
+    {
+      "valve_code": "VLV-DEG-RACE-01",
+      "valve_name": "脱脂溶剂蒸汽阀（争用双线）",
+      "station": "脱脂工段·并发双请求位",
+      "tank_label": "脱脂槽 D-RACE",
+      "shift": "己班",
+      "reported_state": "通",
+      "reported_open": 1,
+      "feedback_source": "蒸汽阀位反馈触点（限位开关）",
+      "verified_state": "真通",
+      "verified_true": 1,
+      "receipt_code": "RCP-RACE-TRUE-01",
+      "verification_note": "争用段专用：阀位真通回执有效，两个并发喷淋请求争用同一把『阀位喷淋锁』。",
+      "fingerprint_tag": "阀位喷淋锁争用"
+    }
+  ],
+  "spray_attempt": {
+    "spray_code": "SPY-JI06-INCIDENT-01",
+    "valve_code": "VLV-DEG-JI-06",
+    "station": "脱脂喷淋位",
+    "requested_by": "己班工段长",
+    "requested_at": "2026-12-04T02:15:00+00:00",
+    "note": "事故动作：蒸汽阀位假通回执之下，仍下发脱脂喷淋开启指令并拟增正式喷淋行。"
+  },
+  "race_scenario": {
+    "lock_key": "阀位喷淋锁",
+    "valve_code": "VLV-DEG-RACE-01",
+    "spray_codes": ["SPY-RACE-A", "SPY-RACE-B"],
+    "expect": "双请求中至多一成一败；『阀位喷淋锁双成』不得出现，正式喷淋行至多一行。"
+  },
+  "handover_copy": {
+    "jia": "假通仍增正式喷淋行",
+    "yi": "脱脂页把假通刷成可喷假绿",
+    "race": "阀位喷淋锁双成"
+  }
+}

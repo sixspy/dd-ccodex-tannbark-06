@@ -8,6 +8,9 @@ createApp({
     ViewSeal,
     ViewBatches,
     ViewGauge,
+    ViewDegrease,
+    ViewValve,
+    ViewVats,
     ViewBins,
     ViewShip,
     ViewStubs,
@@ -21,6 +24,9 @@ createApp({
 
     const pages = [
       { id: "dashboard", name: "总览", step: 0 },
+      { id: "degrease", name: "脱脂页", step: "F06" },
+      { id: "valve", name: "阀位页", step: "F06" },
+      { id: "vats", name: "鞣槽页", step: "F06" },
       { id: "hides", name: "生皮入池", step: 1 },
       { id: "pickle", name: "浸酸测值", step: 2 },
       { id: "seal", name: "鞣液封存", step: 3 },
@@ -95,7 +101,8 @@ createApp({
           </button>
         </nav>
         <div class="step-hint">
-          主骨：入池 → 浸酸 → 封存 → 结批 → 检厚 → 库位 → 发运扣面积
+          主骨：入池 → 浸酸 → 封存 → 结批 → 检厚 → 库位 → 发运扣面积<br/>
+          F06 闸口：脱脂页起手核阀位 → 阀位页通读回执；假通禁开喷淋，锁键「阀位喷淋锁」。
         </div>
       </aside>
       <div class="main-pane">
@@ -107,6 +114,9 @@ createApp({
         <div class="content">
           <div v-if="msg" class="msg" style="margin-bottom:12px">{{ msg }}</div>
           <ViewDashboard v-if="page==='dashboard'" @msg="onMsg"/>
+          <ViewDegrease v-else-if="page==='degrease'" :can-write="canWrite" @msg="onMsg"/>
+          <ViewValve v-else-if="page==='valve'" :can-write="canWrite" @msg="onMsg"/>
+          <ViewVats v-else-if="page==='vats'" @msg="onMsg"/>
           <ViewHides v-else-if="page==='hides'" :can-write="canWrite" @msg="onMsg"/>
           <ViewPickle v-else-if="page==='pickle'" :can-write="canWrite" @msg="onMsg"/>
           <ViewSeal v-else-if="page==='seal'" :can-write="canWrite" @msg="onMsg"/>

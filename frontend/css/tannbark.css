@@ -279,3 +279,23 @@ input, select, textarea {
   .step-rail nav button { width: auto; flex: 1 1 40%; }
   .glossary-list { column-count: 1; }
 }
+
+/* tannbark-06 脱脂阀位—喷淋闸口 */
+.f06-banner {
+  border-color: var(--danger);
+  box-shadow: inset 4px 0 0 var(--danger);
+}
+
+.f06-main-link {
+  font-size: 1.05rem;
+  color: var(--danger);
+  letter-spacing: 0.08em;
+  margin: 4px 0 8px;
+  font-weight: bold;
+}
+
+.f06-closeout {
+  border-color: var(--olive-bright);
+}
+
+.tag.good { border-color: var(--ok); color: var(--ok); }

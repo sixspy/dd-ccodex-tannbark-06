@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from backend import (
     bath_temp_stub,
     bin_flow,
     cut_ship_flow,
+    degrease_valve_flow,
     domain_ref,
     gauge_flow,
     hide_flow,
@@ -23,6 +25,7 @@ from backend import (
     ph_stub,
     pickle_flow,
     policy,
+    spray_control_flow,
     store,
     tan_batch_flow,
 )
@@ -32,19 +35,31 @@ ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 
 app = FastAPI(title="制革鞣制台", version="1.0.0")
-_conn: sqlite3.Connection | None = None
+_tls = threading.local()
 
 
 def conn() -> sqlite3.Connection:
-    global _conn
-    if _conn is None:
-        _conn = bootstrap()
-    return _conn
+    """请求线程专属连接。
+
+    tannbark-06 并发双请求争用「阀位喷淋锁」时，两个工作线程必须各持
+    独立 sqlite 连接，命名锁的唯一键裁决才是真实的数据库级争用；
+    其余既有流程按请求线程复用同一连接，提交语义不变。
+    建表/种子只在 startup 执行一次（见 ``_startup``），此处只开连接，
+    避免冷线程并发跑 executescript 造成的额外写锁串行。
+    """
+    c = getattr(_tls, "conn", None)
+    if c is None:
+        c = store.connect(store.db_path())
+        _tls.conn = c
+    return c
 
 
 @app.on_event("startup")
 def _startup() -> None:
-    conn()
+    c = conn()
+    bootstrap(c)  # 建表 + 种子（幂等；工号口令与既有库卷不动）
+    # 装载 tannbark-06 事故夹具（幂等）
+    degrease_valve_flow.ensure_fixture(c)
 
 
 def _token(authorization: str | None = None, x_token: str | None = None) -> str | None:
@@ -65,6 +80,14 @@ def _user(authorization: str | None = None, x_token: str | None = None, write: b
 @app.exception_handler(policy.RuleError)
 async def _rule_err(_: Request, exc: policy.RuleError):
     return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+@app.exception_handler(mutex.LockBusyError)
+async def _lock_busy_err(_: Request, exc: mutex.LockBusyError):
+    return JSONResponse(
+        {"ok": False, "error": str(exc), "code": "valve_spray_lock_busy"},
+        status_code=409,
+    )
 
 
 @app.exception_handler(PermissionError)
@@ -145,6 +168,16 @@ class CutOrderBody(BaseModel):
     ship_to: str = ""
 
 
+class SprayOpenBody(BaseModel):
+    spray_code: str
+    valve_code: str
+    note: str = ""
+
+
+class ValveProbeBody(BaseModel):
+    note: str = ""
+
+
 @app.get("/api/health")
 def health():
     s = store.stats(conn())
@@ -163,6 +196,7 @@ def meta():
         "invariants": [
             "未封存鞣液配方禁止开正式鞣制结批",
             "未合格厚度检禁止裁样发运扣面积",
+            "脱脂溶剂蒸汽阀位假通禁开喷淋（阀位喷淋锁双成禁止）",
         ],
         "stats": store.stats(conn()),
     }
@@ -487,6 +521,83 @@ def api_temp_stub(authorization: str | None = Header(None), x_token: str | None 
 def api_locks(authorization: str | None = Header(None), x_token: str | None = Header(None)):
     _user(authorization, x_token)
     return {"ok": True, "items": mutex.list_locks(conn())}
+
+
+# ---------------------------------------------------------------------------
+# tannbark-06：脱脂溶剂蒸汽阀位假通禁开喷淋
+# 两端闸口：脱脂阀位服务（核验/回执/读模型）+ 喷淋控制服务（甲路径同事务写入）
+# 争用键：阀位喷淋锁（mutex.named_locks）
+# ---------------------------------------------------------------------------
+
+@app.get("/api/degrease/overview")
+def api_degrease_overview(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    _user(authorization, x_token)
+    return {"ok": True, **degrease_valve_flow.overview(conn())}
+
+
+@app.get("/api/degrease/valves")
+def api_degrease_valves(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": degrease_valve_flow.list_valve_views(conn())}
+
+
+@app.get("/api/degrease/valves/{valve_code}")
+def api_degrease_valve_detail(
+    valve_code: str,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    _user(authorization, x_token)
+    return {"ok": True, **degrease_valve_flow.valve_detail(conn(), valve_code)}
+
+
+@app.post("/api/degrease/valves/{valve_code}/probe")
+def api_degrease_valve_probe(
+    valve_code: str,
+    body: ValveProbeBody | None = None,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    item = degrease_valve_flow.probe_valve(conn(), user, valve_code)
+    return {"ok": True, **item}
+
+
+@app.get("/api/degrease/sprays")
+def api_degrease_sprays(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": spray_control_flow.list_spray_records(conn())}
+
+
+@app.post("/api/degrease/spray/open")
+def api_degrease_spray_open(
+    body: SprayOpenBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    result = spray_control_flow.open_spray(
+        conn(),
+        user,
+        spray_code=body.spray_code,
+        valve_code=body.valve_code,
+        note=body.note,
+    )
+    return {"ok": True, **result}
+
+
+@app.get("/api/degrease/lock")
+def api_degrease_lock(
+    authorization: str | None = Header(None), x_token: str | None = Header(None)
+):
+    _user(authorization, x_token)
+    return {"ok": True, "item": mutex.get_named_lock(conn(), policy.VALVE_SPRAY_LOCK_KEY)}
 
 
 @app.get("/api/handbook")

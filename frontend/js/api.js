@@ -71,6 +71,20 @@ const BarkApi = (() => {
     stubsPh: () => req("/api/stubs/ph"),
     stubsTemp: (vatCode) =>
       req("/api/stubs/bath-temp" + (vatCode ? `?vat_code=${encodeURIComponent(vatCode)}` : "")),
+    // tannbark-06 脱脂溶剂蒸汽阀位假通禁开喷淋
+    degreaseOverview: () => req("/api/degrease/overview"),
+    degreaseValves: () => req("/api/degrease/valves"),
+    degreaseValveDetail: (code) =>
+      req(`/api/degrease/valves/${encodeURIComponent(code)}`),
+    degreaseValveProbe: (code) =>
+      req(`/api/degrease/valves/${encodeURIComponent(code)}/probe`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    degreaseSprays: () => req("/api/degrease/sprays"),
+    degreaseOpenSpray: (body) =>
+      req("/api/degrease/spray/open", { method: "POST", body: JSON.stringify(body) }),
+    degreaseLock: () => req("/api/degrease/lock"),
     handbook: () => req("/api/handbook"),
   };
 })();
